@@ -1,0 +1,109 @@
+-- LocalScript inside StarterPlayer > StarterPlayerScripts
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local player = Players.LocalPlayer
+
+-- Wait for character
+local function getCharacter(p)
+    return p.Character or p.CharacterAdded:Wait()
+end
+
+-- Create ground part under player
+local groundPart = Instance.new("Part")
+groundPart.Size = Vector3.new(6, 1, 6)
+groundPart.Anchored = true
+groundPart.CanCollide = true
+groundPart.BrickColor = BrickColor.new("Really red")
+groundPart.Parent = workspace
+
+-- Smooth follow speed
+local followSpeed = 20 -- studs per second
+
+-- Find closest player within 1000 studs
+local function getClosestPlayer()
+    local myChar = getCharacter(player)
+    local myRoot = myChar:FindFirstChild("HumanoidRootPart")
+    if not myRoot then return nil end
+
+    local closest, dist = nil, math.huge
+    for _, other in pairs(Players:GetPlayers()) do
+        if other ~= player and other.Character and other.Character:FindFirstChild("HumanoidRootPart") then
+            local root = other.Character.HumanoidRootPart
+            local d = (myRoot.Position - root.Position).Magnitude
+            if d < dist and d <= 1000 then
+                closest, dist = other, d
+            end
+        end
+    end
+    return closest, dist
+end
+
+-- Main loop
+local timeSinceLastTouch = 0
+local lastTarget = nil
+
+RunService.RenderStepped:Connect(function(deltaTime)
+    local myChar = getCharacter(player)
+    local myRoot = myChar:FindFirstChild("HumanoidRootPart")
+    if not myRoot then return end
+
+    -- Update ground part under player
+    groundPart.Position = Vector3.new(myRoot.Position.X, 0, myRoot.Position.Z)
+
+    -- Get closest player
+    local closest, dist = getClosestPlayer()
+    if closest and closest.Character and dist then
+        local targetRoot = closest.Character:FindFirstChild("HumanoidRootPart")
+        local head = closest.Character:FindFirstChild("Head")
+        if targetRoot and head then
+            -- Smoothly move toward target
+            local direction = (targetRoot.Position - myRoot.Position)
+            if direction.Magnitude > 0 then
+                local moveVector = direction.Unit * math.min(direction.Magnitude, followSpeed * deltaTime)
+                myRoot.CFrame = CFrame.new(myRoot.Position + moveVector)
+            end
+
+            -- Face the targeted player
+            local lookAtPosition = Vector3.new(targetRoot.Position.X, myRoot.Position.Y, targetRoot.Position.Z)
+            myRoot.CFrame = CFrame.new(myRoot.Position, lookAtPosition)
+
+            -- Check if standing on their head
+            local yDiff = myRoot.Position.Y - head.Position.Y
+            if yDiff > 1 and yDiff < 4 then
+                -- Move player on top of ground part
+                myRoot.CFrame = CFrame.new(
+                    groundPart.Position.X,
+                    groundPart.Position.Y + groundPart.Size.Y/2 + myRoot.Size.Y/2,
+                    groundPart.Position.Z,
+                    targetRoot.Position.X - groundPart.Position.X,
+                    0,
+                    targetRoot.Position.Z - groundPart.Position.Z
+                )
+            end
+
+            -- Check if close enough to reset timer
+            if (myRoot.Position - targetRoot.Position).Magnitude < 3 then
+                timeSinceLastTouch = 0
+            else
+                -- Increment timer if still not close
+                if lastTarget == closest then
+                    timeSinceLastTouch = timeSinceLastTouch + deltaTime
+                else
+                    timeSinceLastTouch = 0
+                    lastTarget = closest
+                end
+
+                -- Teleport to player's full XYZ after 3 seconds
+                if timeSinceLastTouch >= 3 then
+                    myRoot.CFrame = targetRoot.CFrame
+                    timeSinceLastTouch = 0
+                end
+            end
+        end
+    else
+        -- No nearby player
+        timeSinceLastTouch = 0
+        lastTarget = nil
+    end
+end)
